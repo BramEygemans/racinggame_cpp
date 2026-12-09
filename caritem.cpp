@@ -2,9 +2,10 @@
 
 #include <QBrush>
 #include <QPen>
+#include <QPolygonF>
 #include <QtMath>
 
-CarItem::CarItem(const QColor &color, QGraphicsItem *parent)
+CarItem::CarItem(QGraphicsItem *parent)
     : QGraphicsPolygonItem(parent),
     m_speed(0.0),
     m_angle(0.0),
@@ -14,31 +15,23 @@ CarItem::CarItem(const QColor &color, QGraphicsItem *parent)
     m_turningRight(false)
 {
     // De voorkant van de auto wijst naar rechts.
-    QPolygonF carShape;
-    carShape << QPointF(24, 0)
-             << QPointF(10, -10)
-             << QPointF(-17, -10)
-             << QPointF(-22, -6)
-             << QPointF(-22, 6)
-             << QPointF(-17, 10)
-             << QPointF(10, 10);
+    QPolygonF shape;
+    shape << QPointF(24, 0)
+          << QPointF(10, -10)
+          << QPointF(-17, -10)
+          << QPointF(-22, -6)
+          << QPointF(-22, 6)
+          << QPointF(-17, 10)
+          << QPointF(10, 10);
 
-    setPolygon(carShape);
-    setBrush(QBrush(color));
+    setPolygon(shape);
+    setBrush(QColor(220, 45, 45));
     setPen(QPen(Qt::white, 2));
     setTransformOriginPoint(0, 0);
     setPos(500, 130);
-
-    // De hitbox is kleiner dan de zichtbare auto.
-    // Verander 0.72 naar bijvoorbeeld 0.65 voor een nog kleinere hitbox.
-    constexpr double hitboxScale = 0.72;
-    for (const QPointF &point : carShape)
-        m_hitbox << QPointF(point.x() * hitboxScale,
-                            point.y() * hitboxScale);
 }
 
-void CarItem::setControls(bool accelerate, bool brake,
-                          bool turnLeft, bool turnRight)
+void CarItem::setControls(bool accelerate, bool brake, bool turnLeft, bool turnRight)
 {
     m_accelerating = accelerate;
     m_braking = brake;
@@ -46,54 +39,40 @@ void CarItem::setControls(bool accelerate, bool brake,
     m_turningRight = turnRight;
 }
 
-bool CarItem::hitboxInsideTrack(const QPainterPath &driveableArea) const
+void CarItem::updatePhysics()
 {
-    // mapToScene houdt rekening met de positie en rotatie van de auto.
-    const QPolygonF sceneHitbox = mapToScene(m_hitbox);
-
-    // Alle hoekpunten moeten binnen de rijzone liggen.
-    for (const QPointF &point : sceneHitbox) {
-        if (!driveableArea.contains(point))
-            return false;
-    }
-
-    return driveableArea.contains(mapToScene(QPointF(0, 0)));
-}
-
-void CarItem::updatePhysics(const QPainterPath &driveableArea)
-{
-    constexpr double rollingResistance = 0.025;
-    constexpr double grassSlowdown = 0.94;
-    constexpr double maximumGrassSpeed = 1.8;
+    constexpr double acceleration = 0.13;
+    constexpr double brakingForce = 0.18;
+    constexpr double friction = 0.985;
+    constexpr double maximumSpeed = 5.0;
+    constexpr double reverseSpeed = -2.0;
+    constexpr double steeringSpeed = 3.0;
 
     if (m_accelerating)
-        m_speed += acceleration();
+        m_speed += acceleration;
 
-    if (m_braking) {
-        if (m_speed > 0.0)
-            m_speed = qMax(0.0, m_speed - brakeForce());
-        else
-            m_speed -= reverseAcceleration();
+    if (m_braking)
+        m_speed -= brakingForce;
+
+    // Wrijving zorgt ervoor dat de auto vanzelf vertraagt.
+    m_speed *= friction;
+
+    if (m_speed > maximumSpeed)
+        m_speed = maximumSpeed;
+
+    if (m_speed < reverseSpeed)
+        m_speed = reverseSpeed;
+
+    // Sturen werkt sterker wanneer de auto beweegt.
+    if (qAbs(m_speed) > 0.15) {
+        const double direction = (m_speed >= 0.0) ? 1.0 : -1.0;
+
+        if (m_turningLeft)
+            m_angle -= steeringSpeed * direction;
+
+        if (m_turningRight)
+            m_angle += steeringSpeed * direction;
     }
-
-    // Zonder gas of rem rolt de auto geleidelijk uit.
-    if (!m_accelerating && !m_braking) {
-        if (m_speed > 0.0)
-            m_speed = qMax(0.0, m_speed - rollingResistance);
-        else if (m_speed < 0.0)
-            m_speed = qMin(0.0, m_speed + rollingResistance);
-    }
-
-    m_speed = qBound(maximumReverseSpeed(), m_speed, maximumSpeed());
-
-    const double steeringFactor = qBound(0.0, qAbs(m_speed) / 2.5, 1.0);
-    const double steeringAngle = steeringStrength() * steeringFactor;
-    const double drivingDirection = (m_speed >= 0.0) ? 1.0 : -1.0;
-
-    if (m_turningLeft)
-        m_angle -= steeringAngle * drivingDirection;
-    if (m_turningRight)
-        m_angle += steeringAngle * drivingDirection;
 
     setRotation(m_angle);
 
@@ -102,15 +81,4 @@ void CarItem::updatePhysics(const QPainterPath &driveableArea)
     const double dy = qSin(radians) * m_speed;
 
     setPos(pos().x() + dx, pos().y() + dy);
-
-    // Op gras blijft de auto rijden, maar hij verliest snel snelheid.
-    // De lagere maximumsnelheid voorkomt dat je met volle snelheid over gras rijdt.
-    if (!hitboxInsideTrack(driveableArea)) {
-        m_speed *= grassSlowdown;
-
-        if (m_speed > maximumGrassSpeed)
-            m_speed = maximumGrassSpeed;
-        else if (m_speed < -maximumGrassSpeed)
-            m_speed = -maximumGrassSpeed;
-    }
 }
