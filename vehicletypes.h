@@ -2,7 +2,10 @@
 #define VEHICLETYPES_H
 
 #include "CarItem.h"
-
+// Vereiste 4: useful and correct inheritance
+// SportsCar, RallyCar en FormulaCar erven van CarItem.
+// Hierdoor delen ze dezelfde basisfunctionaliteit, maar kunnen ze
+// hun eigen acceleratie, remkracht, topsnelheid en stuurkracht bepalen.
 class SportsCar : public CarItem
 {
 public:
