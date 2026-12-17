@@ -1,0 +1,39 @@
+
+# Build directories
+build/
+cmake-build-*/
+release/
+debug/
+
+# Qt Creator local settings
+.qtcreator/
+*.user
+*.user.*
+*.pro.user
+*.pro.user.*
+
+# Qt generated files
+moc_*.cpp
+ui_*.h
+qrc_*.cpp
+*.moc
+
+# Compiled files
+*.o
+*.obj
+*.exe
+*.dll
+*.so
+*.a
+*.lib
+*.pdb
+*.ilk
+
+# IDE settings
+.vscode/
+.idea/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
