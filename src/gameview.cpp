@@ -1,3 +1,4 @@
+
 #include "GameView.h"
 #include "CarItem.h"
 #include "VehicleTypes.h"
@@ -32,7 +33,9 @@ GameView::GameView(QWidget *parent)
     m_timer(new QTimer(this)),
     m_playerCar(nullptr),
     m_hudText(nullptr),
-    m_lapCount(0)
+    m_lapCount(0),
+    m_raceFinished(false),
+    m_bestLapTime(0)
 {
     auto *gameScene = new QGraphicsScene(this);
     gameScene->setSceneRect(0, 0, 960, 680);
@@ -71,10 +74,12 @@ GameView::GameView(QWidget *parent)
 
     for (int i = 0; i < 8; ++i) {
         const QColor tileColor = (i % 2 == 0) ? Qt::white : Qt::black;
+
         auto *tile = gameScene->addRect(
             476, 100 + i * 8, 8, 8,
             QPen(Qt::NoPen), QBrush(tileColor)
             );
+
         tile->setZValue(2);
     }
 
@@ -89,6 +94,7 @@ GameView::GameView(QWidget *parent)
         "A/D of pijlen: sturen\n"
         "1: SportsCar   2: RallyCar   3: FormulaCar"
         );
+
     instructions->setDefaultTextColor(Qt::white);
     instructions->setPos(15, 105);
     instructions->setZValue(5);
@@ -101,6 +107,7 @@ GameView::GameView(QWidget *parent)
 
     m_raceClock.start();
     m_lapClock.start();
+
     updateHud();
 
     connect(m_timer, &QTimer::timeout, this, &GameView::gameLoop);
@@ -130,14 +137,13 @@ void GameView::keyReleaseEvent(QKeyEvent *event)
 
     QGraphicsView::keyReleaseEvent(event);
 }
-// Vereiste 5: useful and correct polymorphism
-// m_playerCar is een pointer naar de basisklasse CarItem.
-// Deze pointer kan verwijzen naar verschillende afgeleide klassen,
-// zoals SportsCar, RallyCar en FormulaCar.
-// Wanneer een virtuele functie wordt opgeroepen via deze pointer,
-// wordt automatisch de implementatie van het gekozen autotype gebruikt.
+
+// Useful and correct polymorphism
 void GameView::selectCar(int carNumber)
 {
+    if (m_raceFinished)
+        return;
+
     const QPointF oldPosition = m_playerCar->pos();
     const qreal oldRotation = m_playerCar->rotation();
 
@@ -154,14 +160,19 @@ void GameView::selectCar(int carNumber)
     m_playerCar->setPos(oldPosition);
     m_playerCar->setRotation(oldRotation);
     m_playerCar->setZValue(4);
+
     scene()->addItem(m_playerCar);
 
     m_previousPosition = m_playerCar->pos();
+
     updateHud();
 }
 
 void GameView::gameLoop()
 {
+    if (m_raceFinished)
+        return;
+
     const bool accelerate =
         m_pressedKeys.contains(Qt::Key_W) ||
         m_pressedKeys.contains(Qt::Key_Up);
@@ -184,16 +195,40 @@ void GameView::gameLoop()
     const QPointF currentPosition = m_playerCar->pos();
 
     if (crossedFinishLine(m_previousPosition, currentPosition)) {
+
+        const qint64 currentLapTime = m_lapClock.elapsed();
+
+        if (m_bestLapTime == 0 ||
+            currentLapTime < m_bestLapTime) {
+            m_bestLapTime = currentLapTime;
+        }
+
         ++m_lapCount;
         m_lapClock.restart();
+
+        if (m_lapCount >= MAX_LAPS) {
+
+            m_raceFinished = true;
+            m_timer->stop();
+
+            RaceResult result(
+                m_playerCar->carName(),
+                m_lapCount,
+                m_raceClock.elapsed(),
+                m_bestLapTime
+                );
+
+            m_leaderboard.addResult(result);
+        }
     }
 
     m_previousPosition = currentPosition;
     updateHud();
 }
 
-bool GameView::crossedFinishLine(const QPointF &previousPosition,
-                                 const QPointF &currentPosition) const
+bool GameView::crossedFinishLine(
+    const QPointF &previousPosition,
+    const QPointF &currentPosition) const
 {
     constexpr qreal finishLineX = 480.0;
     constexpr qreal minimumY = 95.0;
@@ -217,12 +252,23 @@ void GameView::updateHud()
     if (m_hudText == nullptr)
         return;
 
-    const QString hud =
-        QString("Auto: %1\nRonde: %2\nRacetijd: %3\nHuidige ronde: %4")
+    QString hud =
+        QString("Auto: %1\nRonde: %2/%3\nRacetijd: %4\nHuidige ronde: %5")
             .arg(m_playerCar->carName())
             .arg(m_lapCount)
+            .arg(MAX_LAPS)
             .arg(formatTime(m_raceClock.elapsed()))
             .arg(formatTime(m_lapClock.elapsed()));
 
+    if (m_raceFinished) {
+        hud += "\n\nRACE AFGELOPEN!";
+        hud += "\nBeste rondetijd: " + formatTime(m_bestLapTime);
+    }
+
     m_hudText->setPlainText(hud);
+}
+
+const Leaderboard& GameView::getLeaderboard() const
+{
+    return m_leaderboard;
 }
